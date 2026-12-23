@@ -46,7 +46,8 @@ function makeFloor(n) {
   const x = milestone ? WALL : WALL + Math.random() * (inner - w);
   // small vertical jitter; milestones stay on the grid
   const y = -n * GAP + (milestone ? 0 : (Math.random() - 0.5) * 14);
-  return { n, x, y, w };
+  const slide = n > 100 && !milestone && Math.random() < 0.4 ? (Math.random() < 0.5 ? -70 : 70) : 0;
+  return { n, x, y, w, slide };
 }
 
 function reset() {
@@ -57,6 +58,7 @@ function reset() {
   best = chain = chainTime = bonus = peak = 0;
   popup = null;
   flakes = [];
+  fireballs = []; fireTimer = 3; shake = 0;
   state = 'ready';
   hud();
 }
@@ -149,11 +151,60 @@ const CUT = 5;
 let cutT = 0;
 function startCut() {
   state = 'cut'; cutT = 0; popup = null;
-  p.smoker = true; p.vx = p.spin = p.squash = 0;
+  p.smoker = true; p.savedVx = p.vx; p.spin = p.squash = 0;
   keys.left = keys.right = keys.jump = false;
   flakes = [];
 }
-function endCut() { state = 'play'; }
+function endCut() {
+  state = 'play';
+  p.inferno = true;
+  p.vx = p.savedVx;
+  p.vy = -1350; p.ground = false;       // rocket launch
+  p.spin = Math.PI * 6; p.spinDir = p.face;
+  p.grace = 4;                          // the camera stops chasing for a while
+  camY = p.y - 430;
+  if (chain) chainTime = 3;
+  shake = 0.6;
+  snow(40, 260);
+  say('INFERNO MODE!', '#ff9f1c');
+  tone(80, 900, 0.8, 'sawtooth');
+}
+
+// ---------- Inferno: fireballs after floor 100 ----------
+let fireballs = [], fireTimer = 3, shake = 0;
+function inferno(dt) {
+  if ((fireTimer -= dt) <= 0) {
+    fireTimer = Math.max(0.9, 2.4 - (peak - 100) * 0.01);
+    fireballs.push({ x: WALL + 20 + Math.random() * (W - WALL * 2 - 40), y: camY - 20, warn: 0.9 });
+  }
+  for (const b of fireballs) {
+    if (b.warn > 0) { b.warn -= dt; b.y = camY - 20; continue; }
+    b.y += 380 * dt;
+    if (Math.hypot(b.x - p.x - p.w / 2, b.y - p.y - p.h / 2) < 27) {
+      b.hit = true;
+      p.vy = 250; p.vx = b.x > p.x ? -350 : 350; p.spin = Math.PI * 2;
+      chain = chainTime = 0; shake = 0.4;
+      say('Burnt!', '#ff5a1f'); sfx.bounce();
+    }
+  }
+  fireballs = fireballs.filter(b => !b.hit && b.y < camY + H + 30);
+}
+function dot(x, y, r, c) { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }
+function drawInferno() {
+  const t = performance.now() / 1000;
+  for (let i = 0; i < 30; i++) // rising embers
+    dot((i * 97 + Math.sin(t + i) * 20) % W, H - ((t * (40 + i * 5) + i * 131) % H), 1 + i % 3, i % 2 ? '#ffd166' : '#ff5a1f');
+  for (const b of fireballs) {
+    if (b.warn > 0) { text('!', b.x, 40, 36, Math.sin(t * 20) > 0 ? '#ff5a1f' : '#ffd166'); continue; }
+    const y = b.y - camY;
+    for (let i = 4; i > 0; i--) dot(b.x + Math.sin(t * 30 + i) * 3, y - i * 11, 13 - i * 2, 'rgba(255,90,31,0.5)');
+    dot(b.x, y, 13, '#ff5a1f'); dot(b.x, y, 7, '#ffd166');
+  }
+  ctx.fillStyle = '#ff5a1f'; // lava waves
+  ctx.beginPath(); ctx.moveTo(0, H);
+  for (let x = 0; x <= W; x += 16) ctx.lineTo(x, H - 26 + Math.sin(x / 35 + t * 4) * 9);
+  ctx.lineTo(W, H); ctx.fill();
+}
 
 function drawCigarette() {
   const f = p.face, t = state === 'cut' ? cutT : CUT;
@@ -188,6 +239,9 @@ function update(dt) {
     return;
   }
   if (state !== 'play') return;
+  shake = Math.max(0, shake - dt);
+  p.grace = Math.max(0, (p.grace || 0) - dt);
+  if (p.inferno) inferno(dt);
 
   const dir = (keys.right - keys.left) || stick;
   if (dir) {
@@ -227,6 +281,15 @@ function update(dt) {
     } else p.vx = 0;
   }
 
+  for (const f of floors) if (f.slide) {
+    f.x += f.slide * dt;
+    if (f.x < WALL || f.x + f.w > W - WALL) { f.x = clamp(f.x, WALL, W - WALL - f.w); f.slide *= -1; }
+  }
+  if (p.ground) {
+    const ride = floors.find(f => f.n === p.floor);
+    if (ride && ride.slide) p.x = clamp(p.x + ride.slide * dt, WALL, W - WALL - p.w);
+  }
+
   const prevBottom = p.y + p.h;
   p.vy = Math.min(p.vy + G * dt, 1100);
   p.y += p.vy * dt;
@@ -247,7 +310,7 @@ function update(dt) {
   flakes = flakes.filter(s => s.t > 0);
   p.spin = p.ground ? 0 : Math.max(0, p.spin - dt * 11);
 
-  if (peak >= 3) camY -= Math.min(220, 30 + Math.floor(peak / 10) * 18) * dt;
+  if (peak >= 3 && !p.grace) camY -= Math.min(220, 30 + Math.floor(peak / 10) * 18) * dt;
   const target = p.y - 270;
   if (target < camY) camY += (target - camY) * 0.15;
 
@@ -283,7 +346,7 @@ function snow(count, power) {
   }
 }
 function drawSnow() {
-  ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
+  ctx.strokeStyle = p.inferno ? '#ff9f1c' : '#fff'; ctx.lineWidth = p.inferno ? 3 : 1.5;
   for (const s of flakes) {
     ctx.globalAlpha = Math.min(1, s.t * 2);
     ctx.beginPath();
@@ -327,22 +390,24 @@ function draw() {
     ctx.translate(W / 2, H / 2); ctx.scale(z, z);
     ctx.translate(-clamp(fx, W / 2 / z, W - W / 2 / z), -clamp(fy, H / 2 / z, H - H / 2 / z));
   }
-  bricks(0, W, 64, 32, 0.25, '#0d2140', '#122b50');
+  const hot = !!p.inferno;
+  if (shake) ctx.translate((Math.random() - 0.5) * shake * 20, (Math.random() - 0.5) * shake * 20);
+  bricks(0, W, 64, 32, 0.25, hot ? '#2a0705' : '#0d2140', hot ? '#5c1208' : '#122b50');
   // mid layer: arched windows
   const off = ((-camY * 0.5) % 320 + 320) % 320;
-  ctx.fillStyle = '#1b3d69';
+  ctx.fillStyle = hot ? '#b3330f' : '#1b3d69';
   for (let y = off - 320; y < H; y += 320) for (const x of [130, 350]) {
     ctx.beginPath(); ctx.arc(x, y, 30, Math.PI, 0); ctx.lineTo(x + 30, y + 80); ctx.lineTo(x - 30, y + 80); ctx.fill();
   }
-  bricks(0, WALL, 30, 24, 1, '#365f8c', '#1d3b5e');
-  bricks(W - WALL, W, 30, 24, 1, '#365f8c', '#1d3b5e');
+  bricks(0, WALL, 30, 24, 1, hot ? '#7a2112' : '#365f8c', hot ? '#ff7a1a' : '#1d3b5e');
+  bricks(W - WALL, W, 30, 24, 1, hot ? '#7a2112' : '#365f8c', hot ? '#ff7a1a' : '#1d3b5e');
   rect(WALL, 0, 8, H, '#0005'); rect(W - WALL - 8, 0, 8, H, '#0005');
 
   for (const f of floors) {
     const y = f.y - camY;
-    const color = THEMES[Math.floor(f.n / 10) % THEMES.length];
+    const color = f.n > 100 ? ['#ff5a1f', '#ffd166', '#ff2e63'][Math.floor(f.n / 10) % 3] : THEMES[Math.floor(f.n / 10) % THEMES.length];
     rect(f.x + 6, y + 8, f.w - 6, 14, '#0006');      // drop shadow
-    rect(f.x, y, f.w, 16, '#3b6f99');                // stone side
+    rect(f.x, y, f.w, 16, hot ? '#5a1a10' : '#3b6f99'); // stone side
     rect(f.x, y, f.w, 7, color);                     // ice top
     rect(f.x + 2, y, f.w - 4, 2, '#fff');            // highlight
     for (let x = f.x + 10; x < f.x + f.w - 8; x += 26) {
@@ -367,9 +432,11 @@ function draw() {
   oval(p.face * 6, -23, 1.5, 1.5, '#000');
   oval(p.face * 12, -19, 5, 2.5, '#ff9f1c');
   oval(-7, 0, 6, 3, '#ff9f1c'); oval(7, 0, 6, 3, '#ff9f1c');
+  if (p.inferno) { rect(p.face > 0 ? -1 : -13, -27, 14, 6, '#000'); rect(p.face > 0 ? 2 : -10, -26, 3, 2, '#7fe3ff'); } // shades
   if (p.smoker) drawCigarette();
   ctx.restore();
   drawSnow();
+  if (hot) drawInferno();
   ctx.restore();
 
   if (state === 'cut') { // cinema bars
