@@ -50,7 +50,7 @@ function makeFloor(n) {
 }
 
 function reset() {
-  p = { x: W / 2 - 12, y: -32, w: 24, h: 32, vx: 0, vy: 0, ground: true, floor: 0, squash: 0, face: 1, spin: 0 };
+  p = { x: W / 2 - 12, y: -32, w: 24, h: 32, vx: 0, vy: 0, ground: true, floor: 0, squash: 0, face: 1, spin: 0, spinDir: 1, lock: 0, lockDir: 0 };
   floors = [];
   for (let n = 0; n < 14; n++) floors.push(makeFloor(n));
   camY = -600;
@@ -152,7 +152,10 @@ function update(dt) {
   const dir = (keys.right - keys.left) || stick;
   if (dir) {
     // turning around brakes harder than building speed
-    const accel = Math.sign(p.vx) === -Math.sign(dir) ? 1800 : p.ground ? 900 : 650;
+    const reversing = Math.sign(p.vx) === -Math.sign(dir);
+    // right after a wall bounce, still holding toward that wall brakes only gently
+    const bounced = p.lock > 0 && Math.sign(dir) === p.lockDir;
+    const accel = reversing ? (bounced ? 800 : p.ground ? 4200 : 3600) : p.ground ? 1100 : 1000;
     if (Math.abs(p.vx) < 520 || Math.sign(p.vx) !== Math.sign(dir)) p.vx += dir * accel * dt;
     p.face = Math.sign(dir);
   } else p.vx *= p.ground ? 0.975 : 0.999; // long icy slide
@@ -166,9 +169,10 @@ function update(dt) {
     p.ground = false;
     p.squash = -0.35;
     sfx.jump(speed / 3);
-    if (speed > 340) { say('Super jump!', '#7fe3ff'); p.spin = Math.PI * 2; }
+    if (speed > 340) { say('Super jump!', '#7fe3ff'); p.spin = Math.PI * 2; p.spinDir = p.face; }
   }
 
+  p.lock -= dt;
   p.x += p.vx * dt;
   const hitL = p.x < WALL, hitR = p.x + p.w > W - WALL;
   if (hitL || hitR) {
@@ -178,6 +182,7 @@ function update(dt) {
       p.face = Math.sign(p.vx);
       if (!p.ground && p.vy < 0) p.vy -= 60;
       p.squash = 0.2;
+      p.lock = 0.3; p.lockDir = hitL ? -1 : 1;
       sfx.bounce();
     } else p.vx = 0;
   }
@@ -305,7 +310,7 @@ function draw() {
   ctx.save();
   ctx.translate(p.x + p.w / 2, p.y + p.h - camY);
   ctx.scale(1 + p.squash, 1 - p.squash);
-  if (p.spin) { ctx.translate(0, -16); ctx.rotate((Math.PI * 2 - p.spin) * p.face); ctx.translate(0, 16); }
+  if (p.spin) { ctx.translate(0, -16); ctx.rotate((Math.PI * 2 - p.spin) * p.spinDir); ctx.translate(0, 16); }
   const oval = (x, y, rx, ry, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); };
   oval(0, -16, 13, 16, '#10192b');
   oval(p.face * 3, -12, 8, 11, '#f4fbff');
