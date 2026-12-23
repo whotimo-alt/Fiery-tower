@@ -50,7 +50,7 @@ function makeFloor(n) {
 }
 
 function reset() {
-  p = { x: W / 2 - 12, y: -32, w: 24, h: 32, vx: 0, vy: 0, ground: true, floor: 0, squash: 0, face: 1 };
+  p = { x: W / 2 - 12, y: -32, w: 24, h: 32, vx: 0, vy: 0, ground: true, floor: 0, squash: 0, face: 1, spin: 0 };
   floors = [];
   for (let n = 0; n < 14; n++) floors.push(makeFloor(n));
   camY = -600;
@@ -88,6 +88,7 @@ function gameOver() {
 
 // ---------- Input ----------
 const keys = { left: false, right: false, jump: false };
+let stick = 0; // -1 (full left) to 1 (full right)
 const map = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Space: 'jump', ArrowUp: 'jump' };
 let restartLock = 0;
 function press(k) {
@@ -103,7 +104,29 @@ addEventListener('keydown', e => {
   if (!e.repeat) press(k);
 });
 addEventListener('keyup', e => { if (map[e.code]) keys[map[e.code]] = false; });
-addEventListener('blur', () => keys.left = keys.right = keys.jump = false);
+const pad = $('stick'), knob = $('knob');
+let stickId = null;
+function moveStick(e) {
+  const r = pad.getBoundingClientRect(), reach = r.width / 2 - 20;
+  const dx = clamp(e.clientX - r.left - r.width / 2, -reach, reach);
+  const dy = clamp(e.clientY - r.top - r.height / 2, -reach, reach);
+  knob.style.transform = `translate(${dx}px, ${dy}px)`;
+  const push = dx / reach;
+  // small dead zone; full speed at about 70% of the travel
+  stick = Math.abs(push) < 0.15 ? 0 : clamp(push / 0.7, -1, 1);
+}
+function releaseStick() { stickId = null; stick = 0; knob.style.transform = ''; }
+pad.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  unlockAudio();
+  if (state === 'ready') state = 'play';
+  stickId = e.pointerId;
+  pad.setPointerCapture(stickId);
+  moveStick(e);
+});
+pad.addEventListener('pointermove', e => { if (e.pointerId === stickId) moveStick(e); });
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => pad.addEventListener(t, e => { if (e.pointerId === stickId) releaseStick(); }));
+addEventListener('blur', () => { keys.left = keys.right = keys.jump = false; releaseStick(); });
 document.querySelectorAll('[data-key]').forEach(b => {
   const k = b.dataset.key;
   const up = () => { keys[k] = false; b.classList.remove('on'); };
@@ -125,13 +148,13 @@ function update(dt) {
   if (state === 'over') { restartLock -= dt; return; }
   if (state !== 'play') return;
 
-  const dir = keys.right - keys.left;
+  const dir = (keys.right - keys.left) || stick;
   if (dir) {
     // turning around brakes harder than building speed
-    const accel = Math.sign(p.vx) === -dir ? 2200 : p.ground ? 900 : 650;
-    if (Math.abs(p.vx) < 520 || Math.sign(p.vx) !== dir) p.vx += dir * accel * dt;
-    p.face = dir;
-  } else p.vx *= p.ground ? 0.9 : 0.995; // icy slide
+    const accel = Math.sign(p.vx) === -Math.sign(dir) ? 1800 : p.ground ? 900 : 650;
+    if (Math.abs(p.vx) < 520 || Math.sign(p.vx) !== Math.sign(dir)) p.vx += dir * accel * dt;
+    p.face = Math.sign(dir);
+  } else p.vx *= p.ground ? 0.975 : 0.999; // long icy slide
   p.vx = clamp(p.vx, -640, 640);
 
   if (keys.jump && p.ground) {
@@ -140,7 +163,7 @@ function update(dt) {
     p.ground = false;
     p.squash = -0.35;
     sfx.jump(speed / 3);
-    if (speed > 340) say('Super jump!', '#7fe3ff');
+    if (speed > 340) { say('Super jump!', '#7fe3ff'); p.spin = Math.PI * 2; }
   }
 
   p.x += p.vx * dt;
@@ -171,8 +194,9 @@ function update(dt) {
 
   if (chain && (chainTime -= dt) <= 0) endChain();
   p.squash *= 0.85;
+  p.spin = p.ground ? 0 : Math.max(0, p.spin - dt * 11);
 
-  if (peak >= 3) camY -= Math.min(160, 25 + peak * 0.8) * dt;
+  if (peak >= 3) camY -= Math.min(220, 30 + Math.floor(peak / 10) * 18) * dt;
   const target = p.y - 270;
   if (target < camY) camY += (target - camY) * 0.15;
 
@@ -186,6 +210,7 @@ function update(dt) {
 function land(n) {
   const gained = n - p.floor;
   p.floor = n;
+  const faster = Math.floor(n / 10) > Math.floor(peak / 10);
   peak = Math.max(peak, n);
   if (gained >= 2) {
     chain += gained;
@@ -193,6 +218,7 @@ function land(n) {
     best = Math.max(best, chain);
     if (chain > gained) { say(`Combo ${chain}`, '#ffd166'); sfx.chime(chain / 2); }
   } else endChain();
+  if (faster) say('Speed up!', '#ff9bb5');
 }
 
 // ---------- Drawing ----------
@@ -250,6 +276,7 @@ function draw() {
   ctx.save();
   ctx.translate(p.x + p.w / 2, p.y + p.h - camY);
   ctx.scale(1 + p.squash, 1 - p.squash);
+  if (p.spin) { ctx.translate(0, -16); ctx.rotate((Math.PI * 2 - p.spin) * p.face); ctx.translate(0, 16); }
   const oval = (x, y, rx, ry, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); };
   oval(0, -16, 13, 16, '#10192b');
   oval(p.face * 3, -12, 8, 11, '#f4fbff');

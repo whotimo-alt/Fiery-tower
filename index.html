@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Icy Tower</title>
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=2">
 </head>
 <body>
 <main>
@@ -17,11 +17,10 @@
   </header>
   <div id="stage"><canvas id="game" aria-label="Icy Tower game"></canvas></div>
   <nav aria-label="Touch controls">
-    <button data-key="left" aria-label="Move left">◀</button>
-    <button data-key="right" aria-label="Move right">▶</button>
+    <div id="stick" role="group" aria-label="Movement joystick"><i id="knob"></i></div>
     <button data-key="jump">Jump</button>
   </nav>
 </main>
-<script src="game.js"></script>
+<script src="game.js?v=2"></script>
 </body>
 </html>
