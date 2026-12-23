@@ -56,6 +56,7 @@ function reset() {
   camY = -600;
   best = chain = chainTime = bonus = peak = 0;
   popup = null;
+  flakes = [];
   state = 'ready';
   hud();
 }
@@ -159,7 +160,9 @@ function update(dt) {
 
   if (keys.jump && p.ground) {
     const speed = Math.abs(p.vx);
-    p.vy = -(620 + speed * 0.75);
+    const power = chain >= 4 ? 1 + Math.min(chain, 20) * 0.012 : 1;
+    p.vy = -(620 + speed * 0.75) * power;
+    if (power > 1) snow(14, 160);
     p.ground = false;
     p.squash = -0.35;
     sfx.jump(speed / 3);
@@ -194,6 +197,9 @@ function update(dt) {
 
   if (chain && (chainTime -= dt) <= 0) endChain();
   p.squash *= 0.85;
+  if (chain >= 4 && !p.ground && Math.random() < 0.6) snow(1, 70);
+  for (const s of flakes) { s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 120 * dt; s.t -= dt; }
+  flakes = flakes.filter(s => s.t > 0);
   p.spin = p.ground ? 0 : Math.max(0, p.spin - dt * 11);
 
   if (peak >= 3) camY -= Math.min(220, 30 + Math.floor(peak / 10) * 18) * dt;
@@ -216,9 +222,32 @@ function land(n) {
     chain += gained;
     chainTime = 3;
     best = Math.max(best, chain);
-    if (chain > gained) { say(`Combo ${chain}`, '#ffd166'); sfx.chime(chain / 2); }
+    if (chain >= 4) snow(10 + Math.min(chain, 20), 130);
+    if (chain > gained) { say(chain >= 4 ? `Combo ${chain}, power jump!` : `Combo ${chain}`, '#ffd166'); sfx.chime(chain / 2); }
   } else endChain();
   if (faster) say('Speed up!', '#ff9bb5');
+}
+
+// ---------- Snowflakes ----------
+let flakes = [];
+function snow(count, power) {
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2, v = power * (0.4 + Math.random());
+    flakes.push({ x: p.x + p.w / 2, y: p.y + p.h / 2, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: 3 + Math.random() * 4, t: 0.8 });
+  }
+}
+function drawSnow() {
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
+  for (const s of flakes) {
+    ctx.globalAlpha = Math.min(1, s.t * 2);
+    ctx.beginPath();
+    for (let k = 0; k < 3; k++) {
+      const dx = Math.cos(k * Math.PI / 3) * s.r, dy = Math.sin(k * Math.PI / 3) * s.r;
+      ctx.moveTo(s.x - dx, s.y - camY - dy); ctx.lineTo(s.x + dx, s.y - camY + dy);
+    }
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
 }
 
 // ---------- Drawing ----------
@@ -285,6 +314,7 @@ function draw() {
   oval(p.face * 12, -19, 5, 2.5, '#ff9f1c');
   oval(-7, 0, 6, 3, '#ff9f1c'); oval(7, 0, 6, 3, '#ff9f1c');
   ctx.restore();
+  drawSnow();
 
   if (chain) {
     rect(W - WALL - 16, 80, 8, 150, '#0008');
