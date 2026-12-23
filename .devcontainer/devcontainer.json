@@ -1,0 +1,6 @@
+{
+  "name": "Icy Tower",
+  "image": "mcr.microsoft.com/devcontainers/universal:2",
+  "forwardPorts": [8000],
+  "portsAttributes": { "8000": { "label": "Icy Tower", "onAutoForward": "openPreview" } }
+}
