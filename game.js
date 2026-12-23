@@ -37,7 +37,7 @@ const sfx = {
 };
 
 // ---------- State ----------
-let p, floors, camY, state, best, chain, chainTime, bonus, top, popup, high = store.get();
+let p, floors, camY, state, best, chain, chainTime, bonus, peak, popup, high = store.get();
 
 function makeFloor(n) {
   const milestone = n % 10 === 0;
@@ -54,13 +54,13 @@ function reset() {
   floors = [];
   for (let n = 0; n < 14; n++) floors.push(makeFloor(n));
   camY = -600;
-  best = chain = chainTime = bonus = top = 0;
+  best = chain = chainTime = bonus = peak = 0;
   popup = null;
   state = 'ready';
   hud();
 }
 
-const score = () => top * 10 + bonus;
+const score = () => peak * 10 + bonus;
 function hud() {
   $('floor').textContent = p.floor;
   $('score').textContent = score();
@@ -172,7 +172,7 @@ function update(dt) {
   if (chain && (chainTime -= dt) <= 0) endChain();
   p.squash *= 0.85;
 
-  if (top >= 3) camY -= Math.min(160, 25 + top * 0.8) * dt;
+  if (peak >= 3) camY -= Math.min(160, 25 + peak * 0.8) * dt;
   const target = p.y - 270;
   if (target < camY) camY += (target - camY) * 0.15;
 
@@ -186,7 +186,7 @@ function update(dt) {
 function land(n) {
   const gained = n - p.floor;
   p.floor = n;
-  top = Math.max(top, n);
+  peak = Math.max(peak, n);
   if (gained >= 2) {
     chain += gained;
     chainTime = 3;
